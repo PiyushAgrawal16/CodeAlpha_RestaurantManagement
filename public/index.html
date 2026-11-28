@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CodeAlpha Restaurant Management System</title>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #f3f4f6; margin: 0; padding: 20px; }
+    h1 { text-align: center; color: #1f2937; margin-bottom: 10px; }
+    .stats { background: #111827; color: #fff; padding: 15px; border-radius: 10px; text-align: center; margin: 0 auto 20px; max-width: 1200px; font-size: 17px; display: flex; justify-content: space-around; }
+    .grid { max-width: 1200px; margin: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; font-size: 18px; color: #b91c1c; border-bottom: 2px solid #fca5a5; padding-bottom: 6px; }
+    input, select, button { width: 100%; padding: 9px; margin: 6px 0; border: 1px solid #d1d5db; border-radius: 6px; box-sizing: border-box; }
+    button { background: #dc2626; color: white; border: none; font-weight: bold; cursor: pointer; }
+    button:hover { background: #b91c1c; }
+    .item-row { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #eee; font-size: 14px; }
+    .badge { padding: 3px 8px; border-radius: 4px; font-size: 12px; color: white; font-weight: bold; }
+    .Available { background: #10b981; } .Reserved { background: #f59e0b; } .Occupied { background: #ef4444; }
+    .low-stock { color: #dc2626; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>🍽️ Restaurant Management System</h1>
+  <div class="stats" id="statsBar">Loading dashboard...</div>
+  <div class="grid">
+    <div class="card">
+      <h2>1. Menu Management</h2>
+      <input id="mName" placeholder="Dish Name (e.g. Paneer Tikka)">
+      <select id="mCat">
+        <option value="Starter">Starter</option>
+        <option value="Main Course">Main Course</option>
+        <option value="Dessert">Dessert</option>
+        <option value="Beverage">Beverage</option>
+      </select>
+      <input id="mPrice" type="number" placeholder="Price (₹)">
+      <button onclick="addMenu()">+ Add Dish to Menu</button>
+      <div id="menuList" style="max-height: 180px; overflow-y: auto; margin-top: 10px;"></div>
+    </div>
+    <div class="card">
+      <h2>2. Tables & Reservations</h2>
+      <div style="display:flex; gap:8px;">
+        <input id="tNum" type="number" placeholder="Table # (e.g. 1)">
+        <input id="tCap" type="number" placeholder="Seats (e.g. 4)">
+        <button onclick="addTable()" style="width:45%; background:#2563eb;">+ Add Table</button>
+      </div>
+      <div id="tableList" style="max-height: 210px; overflow-y: auto; margin-top: 10px;"></div>
+    </div>
+    <div class="card">
+      <h2>3. Order Processing</h2>
+      <input id="oTable" type="number" placeholder="Table Number">
+      <input id="oCust" placeholder="Customer Name">
+      <select id="oDishSelect"></select>
+      <input id="oQty" type="number" value="1" placeholder="Quantity">
+      <button onclick="placeOrder()" style="background:#059669;">Place Order</button>
+      <div id="orderList" style="max-height: 200px; overflow-y: auto; margin-top: 10px;"></div>
+    </div>
+    <div class="card">
+      <h2>4. Kitchen Inventory</h2>
+      <input id="iName" placeholder="Ingredient (e.g. Paneer, Rice, Oil)">
+      <div style="display:flex; gap:8px;">
+        <input id="iQty" type="number" placeholder="Quantity (+/-)">
+        <input id="iUnit" placeholder="Unit (kg, liters, pcs)" value="kg">
+      </div>
+      <button onclick="updateInventory()" style="background:#7c3aed;">Update Stock</button>
+      <div id="invList" style="max-height: 210px; overflow-y: auto; margin-top: 10px;"></div>
+    </div>
+  </div>
+<script>
+  const API = 'http://localhost:5002/api';
+  let menuCache = [];
+  async function refreshAll() {
+    const [stats, menu, tables, orders, inv] = await Promise.all([
+      fetch(`${API}/reports/summary`).then(r => r.json()),
+      fetch(`${API}/menu`).then(r => r.json()),
+      fetch(`${API}/tables`).then(r => r.json()),
+      fetch(`${API}/orders`).then(r => r.json()),
+      fetch(`${API}/inventory`).then(r => r.json())
+    ]);
+    document.getElementById('statsBar').innerHTML = `
+      <span>📦 Total Orders: <b>${stats.totalOrders}</b></span>
+      <span>💰 Revenue (Paid): <b>₹${stats.totalRevenue}</b></span>
+      <span>🪑 Available Tables: <b>${stats.availableTables}</b></span>
+      <span>⚠️ Low Stock Alerts: <b>${stats.lowStockCount}</b></span>
+    `;
+    menuCache = menu;
+    document.getElementById('menuList').innerHTML = menu.map(m =>
+      `<div class="item-row"><span><b>${m.name}</b> (${m.category})</span><span>₹${m.price}</span></div>`
+    ).join('');
+    document.getElementById('oDishSelect').innerHTML = menu.map(m =>
+      `<option value="${m._id}">${m.name} - ₹${m.price}</option>`
+    ).join('');
+    document.getElementById('tableList').innerHTML = tables.map(t => `
+      <div class="item-row">
+        <span><b>Table #${t.tableNumber}</b> (${t.capacity} seats) ${t.reservedBy ? '- ' + t.reservedBy : ''}</span>
+        <div>
+          <span class="badge ${t.status}">${t.status}</span>
+          ${t.status === 'Available' ? `<button onclick="reserveTable('${t._id}')" style="width:auto; padding:4px 8px; margin-left:5px; background:#d97706;">Reserve</button>` : ''}
+        </div>
+      </div>
+    `).join('');
+    document.getElementById('orderList').innerHTML = orders.map(o => `
+      <div class="item-row">
+        <span><b>Table #${o.tableNumber}</b> (${o.customerName}) - ₹${o.totalAmount} [${o.status}]</span>
+        ${o.status !== 'Paid' ? `<button onclick="markPaid('${o._id}')" style="width:auto; padding:4px 8px; background:#10b981;">Mark Paid</button>` : '✅'}
+      </div>
+    `).join('');
+    document.getElementById('invList').innerHTML = inv.map(i => `
+      <div class="item-row">
+        <span>${i.itemName}</span>
+        <span class="${i.quantity <= i.lowStockThreshold ? 'low-stock' : ''}">${i.quantity} ${i.unit} ${i.quantity <= i.lowStockThreshold ? '(LOW!)' : ''}</span>
+      </div>
+    `).join('');
+  }
+  async function addMenu() {
+    await fetch(`${API}/menu`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ name: mName.value, category: mCat.value, price: Number(mPrice.value) })
+    });
+    mName.value = ''; mPrice.value = ''; refreshAll();
+  }
+  async function addTable() {
+    await fetch(`${API}/tables`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ tableNumber: Number(tNum.value), capacity: Number(tCap.value) })
+    });
+    tNum.value = ''; tCap.value = ''; refreshAll();
+  }
+  async function reserveTable(id) {
+    const guest = prompt('Guest Name:');
+    if (!guest) return;
+    await fetch(`${API}/tables/${id}/reserve`, {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ status: 'Reserved', reservedBy: guest, reservationTime: '8:00 PM' })
+    });
+    refreshAll();
+  }
+  async function placeOrder() {
+    const dish = menuCache.find(m => m._id === oDishSelect.value);
+    if (!dish) return alert('Pehle Menu mein dish add karo!');
+    await fetch(`${API}/orders`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        tableNumber: Number(oTable.value),
+        customerName: oCust.value,
+        items: [{ menuItem: dish._id, name: dish.name, quantity: Number(oQty.value), price: dish.price }]
+      })
+    });
+    oCust.value = ''; refreshAll();
+  }
+  async function markPaid(id) {
+    await fetch(`${API}/orders/${id}/status`, {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ status: 'Paid' })
+    });
+    refreshAll();
+  }
+  async function updateInventory() {
+    await fetch(`${API}/inventory`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ itemName: iName.value, quantity: Number(iQty.value), unit: iUnit.value })
+    });
+    iName.value = ''; iQty.value = ''; refreshAll();
+  }
+  refreshAll();
+</script>
+</body>
+</html>
